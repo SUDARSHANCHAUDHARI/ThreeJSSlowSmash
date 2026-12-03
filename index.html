@@ -1,0 +1,760 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Slow Smash</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Azeret+Mono:wght@400;600&display=swap">
+<style>
+[hidden] { display: none !important; }
+/* Layout: full-bleed low camera at a kitchen floor; a slow-motion readout top-left; menu bottom-left, the timeline bottom-centre and "New drop" bottom-right (timeline moves above the buttons on phones). Single dark look by choice, like a camera monitor. */
+:root {
+  --ink: #f6f2ea;
+  --ink-dim: rgba(246, 242, 234, .62);
+  --card: rgba(16, 14, 12, .72);
+  --edge: rgba(246, 242, 234, .16);
+  --accent: #ffb454;
+  --rec: #ff5a4e;
+  --on-accent: #1a1206;
+  --font-display: "Fraunces", ui-serif, Georgia, serif;
+  --font-data: "Azeret Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  color-scheme: dark;
+}
+html, body { height: 100%; }
+body { background: #1b1714; color: var(--ink); font-family: var(--font-display); overflow: hidden; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: ew-resize; }
+canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.readout {
+  position: fixed; left: 16px; top: calc(16px + env(safe-area-inset-top, 0px));
+  margin: 0; display: grid; gap: 2px; pointer-events: none;
+  font-family: var(--font-data); font-size: .74rem; letter-spacing: .06em; text-transform: uppercase; color: var(--ink);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .6);
+}
+.readout .mode::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--rec); margin-right: 8px; vertical-align: 1px; }
+.readout .time { font-size: 1.1rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.readout .hint { color: var(--ink-dim); text-transform: none; letter-spacing: .02em; transition: opacity .6s ease; }
+.readout .hint.gone { opacity: 0; }
+
+.menu-btn, .drop-btn {
+  position: fixed; bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  height: 44px; cursor: pointer; color: var(--ink);
+  background: var(--card); border: 1px solid var(--edge); border-radius: 12px;
+  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+}
+.menu-btn { left: 16px; width: 44px; display: grid; place-items: center; }
+.drop-btn { right: 16px; padding: 0 16px; font: 600 .95rem/1 var(--font-display); }
+.menu-btn:hover, .drop-btn:hover { border-color: var(--ink-dim); }
+.menu-btn:focus-visible, .drop-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.menu-btn .bars { position: relative; width: 18px; height: 12px; }
+.menu-btn .bars span {
+  position: absolute; left: 0; width: 100%; height: 2px; border-radius: 2px; background: currentColor;
+  transition: transform .2s ease, opacity .2s ease, top .2s ease;
+}
+.menu-btn .bars span:nth-child(1) { top: 0; }
+.menu-btn .bars span:nth-child(2) { top: 5px; }
+.menu-btn .bars span:nth-child(3) { top: 10px; }
+.menu-btn[aria-expanded="true"] .bars span:nth-child(1) { top: 5px; transform: rotate(45deg); }
+.menu-btn[aria-expanded="true"] .bars span:nth-child(2) { opacity: 0; }
+.menu-btn[aria-expanded="true"] .bars span:nth-child(3) { top: 5px; transform: rotate(-45deg); }
+@media (prefers-reduced-motion: reduce) { .menu-btn .bars span { transition: none; } }
+
+.timeline {
+  position: fixed; left: 72px; right: 140px; bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  height: 44px; display: grid; grid-template-columns: 44px 1fr; align-items: center; gap: 10px; padding: 0 12px 0 0;
+  background: var(--card); border: 1px solid var(--edge); border-radius: 12px;
+  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+}
+.timeline button {
+  width: 44px; height: 42px; border: 0; background: transparent; color: var(--ink); cursor: pointer;
+  font: 600 .9rem/1 var(--font-data); border-radius: 11px 0 0 11px;
+}
+.timeline button:focus-visible, .timeline input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.timeline input { width: 100%; accent-color: var(--accent); min-width: 0; }
+@media (max-width: 560px) {
+  .timeline { left: 16px; right: 16px; bottom: calc(16px + 44px + 8px + env(safe-area-inset-bottom, 0px)); }
+}
+
+.panel {
+  position: fixed; left: 16px; bottom: calc(16px + 44px + 8px + env(safe-area-inset-bottom, 0px));
+  max-height: calc(100% - 100px); overflow-y: auto;
+  width: min(300px, calc(100% - 32px));
+  display: grid; gap: 10px; padding: 14px;
+  background: var(--card); border: 1px solid var(--edge); border-radius: 12px;
+  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+}
+@media (max-width: 560px) { .panel { bottom: calc(16px + 104px + env(safe-area-inset-bottom, 0px)); width: calc(100% - 32px); gap: 8px; padding: 12px; } }
+.panel h1 { margin: 0; font-size: 1.05rem; font-weight: 700; }
+.field { display: grid; gap: 4px; }
+.field-label, .row label { font-family: var(--font-data); font-size: .64rem; letter-spacing: .05em; text-transform: uppercase; color: var(--ink-dim); }
+.row { display: grid; grid-template-columns: 92px 1fr 40px; align-items: center; gap: 8px; }
+.row input[type="range"] { width: 100%; accent-color: var(--accent); min-width: 0; }
+.row output { font-family: var(--font-data); font-size: .72rem; text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); }
+.panel input:focus-visible, .seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; padding: 2px; border: 1px solid var(--edge); border-radius: 8px; background: rgba(246, 242, 234, .04); }
+.seg button {
+  font: 500 .82rem/1 var(--font-data); color: var(--ink-dim);
+  background: transparent; border: 0; border-radius: 6px; padding: 7px 6px; cursor: pointer;
+}
+.seg button:hover { color: var(--ink); }
+.seg button[aria-pressed="true"] { color: var(--on-accent); background: var(--accent); }
+.note { margin: 0; font-family: var(--font-data); font-size: .62rem; line-height: 1.5; color: var(--ink-dim); }
+
+.nogl {
+  position: fixed; inset: 0; display: grid; place-items: center; padding: 16px;
+  text-align: center; color: var(--ink-dim); font-size: .95rem;
+}
+</style>
+</head>
+<body>
+
+<canvas id="c" tabindex="0" aria-label="A drinking glass slides off a wooden table and breaks on a tiled kitchen floor, shown in slow motion. Move the mouse left and right, or drag, to scrub the moment back and forth; arrow keys step through it."></canvas>
+
+<div class="readout" aria-live="off">
+  <span class="mode" id="mode">Slow motion 0.10×</span>
+  <span class="time" id="time">0.000 s</span>
+  <span class="hint" id="hint">Move the mouse left and right to scrub</span>
+</div>
+
+<button class="menu-btn" id="menu" type="button" aria-label="Settings" aria-expanded="false" aria-controls="panel">
+  <span class="bars" aria-hidden="true"><span></span><span></span><span></span></span>
+</button>
+
+<div class="timeline">
+  <button type="button" id="play" aria-label="Pause">❚❚</button>
+  <input id="scrub" type="range" min="0" max="1000" step="1" value="0" aria-label="Time in the drop">
+</div>
+
+<button class="drop-btn" id="drop" type="button">New drop</button>
+
+<form class="panel" id="panel" autocomplete="off" hidden>
+  <h1>Slow Smash</h1>
+  <div class="field">
+    <span class="field-label" id="speed-label">Slow motion</span>
+    <div class="seg" role="group" aria-labelledby="speed-label">
+      <button type="button" data-speed="0.04" aria-pressed="false">0.04×</button>
+      <button type="button" data-speed="0.1" aria-pressed="true">0.10×</button>
+      <button type="button" data-speed="0.25" aria-pressed="false">0.25×</button>
+    </div>
+  </div>
+  <div class="row"><label for="force">Force</label><input id="force" type="range" min="0.3" max="2" step="0.05" value="1"><output for="force" id="force-v">1.00</output></div>
+  <div class="row"><label for="bounce">Bounce</label><input id="bounce" type="range" min="0" max="0.6" step="0.05" value="0.3"><output for="bounce" id="bounce-v">0.30</output></div>
+  <p class="note">Force and Bounce apply to the next drop. The break is simulated once and recorded, so scrubbing always shows the same moment.</p>
+</form>
+
+<div class="nogl" id="nogl" hidden>This page needs WebGL. Turn on hardware acceleration in your browser, then reload.</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+
+const canvas = document.getElementById('c');
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+} catch (err) {
+  document.getElementById('nogl').hidden = false;
+  throw err;
+}
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+/* ---------- the glass ----------
+   A tumbler in metres: 10.5 cm tall, 6.2 cm across the base and 7.4 cm across the rim, 2.2 mm walls and a
+   7 mm base. Everything below is pure data (positions and indices), so it can be checked in Node. */
+const GH = 0.105, R0 = 0.031, R1 = 0.037, WALL = 0.0022, BASE = 0.007;
+const ro = (h) => R0 + ((R1 - R0) * h) / GH;
+const ri = (h) => ro(h) - WALL;
+const COM_Y = 0.036;   // centre of mass of the whole tumbler, above its bottom (thick base pulls it down)
+
+// One wall piece: the patch of the shell between two jagged angle boundaries (thA, thB, sampled along v)
+// and two jagged height boundaries (hA, hB, sampled along u), with outer, inner and four cut faces.
+function wallPiece(thA, thB, hA, hB) {
+  const nu = hA.length - 1, nv = thA.length - 1;
+  const at = (iu, iv) => {
+    const u = iu / nu, v = iv / nv;
+    const th = thA[iv] + (thB[iv] - thA[iv]) * u;
+    const h = hA[iu] + (hB[iu] - hA[iu]) * v;
+    return [th, h];
+  };
+  const pos = [], idx = [];
+  const vert = (th, h, inner) => {
+    const r = inner ? ri(h) : ro(h);
+    pos.push(r * Math.cos(th), h, r * Math.sin(th));
+    return pos.length / 3 - 1;
+  };
+  // Outer and inner surfaces (shared vertices, so they shade smooth).
+  for (const inner of [false, true]) {
+    const base = pos.length / 3;
+    for (let iv = 0; iv <= nv; iv++) for (let iu = 0; iu <= nu; iu++) vert(...at(iu, iv), inner);
+    for (let iv = 0; iv < nv; iv++) {
+      for (let iu = 0; iu < nu; iu++) {
+        const a = base + iv * (nu + 1) + iu, b = a + 1, c = a + nu + 1, d = c + 1;
+        if (inner) idx.push(a, b, c, b, d, c); else idx.push(a, c, b, b, c, d);
+      }
+    }
+  }
+  // Cut faces around the outline (own vertices, so the edges stay crisp).
+  const loop = [];
+  for (let iu = 0; iu < nu; iu++) loop.push(at(iu, 0));
+  for (let iv = 0; iv < nv; iv++) loop.push(at(nu, iv));
+  for (let iu = nu; iu > 0; iu--) loop.push(at(iu, nv));
+  for (let iv = nv; iv > 0; iv--) loop.push(at(0, iv));
+  for (let s = 0; s < loop.length; s++) {
+    const p = loop[s], q = loop[(s + 1) % loop.length];
+    const a = vert(p[0], p[1], false), b = vert(q[0], q[1], false), c = vert(p[0], p[1], true), d = vert(q[0], q[1], true);
+    idx.push(a, b, c, b, d, c);
+  }
+  return { pos, idx };
+}
+
+// Cut the tumbler into pieces: the thick base snaps off whole (as it usually does), and the wall breaks into
+// sectors with jagged sides, each split at zero to two jagged heights, so some pieces are long splinters.
+function makePieces(rand) {
+  const jag = (n, amp) => Array.from({ length: n + 1 }, () => (rand() - 0.5) * 2 * amp);
+  const NU = 6, NV = 8;
+  const sectors = 7 + Math.floor(rand() * 3);
+  const cuts = [];
+  const start = rand() * Math.PI * 2;
+  for (let i = 0; i < sectors; i++) cuts.push(start + ((i + (rand() - 0.5) * 0.5) / sectors) * Math.PI * 2);
+  const sides = cuts.map(() => jag(NV, 0.09));   // jagged angle boundary, shared by the two sectors it splits
+  const pieces = [];
+  for (let i = 0; i < sectors; i++) {
+    const a = cuts[i], b = i + 1 < sectors ? cuts[i + 1] : cuts[0] + Math.PI * 2;
+    const thA = sides[i].map((d, k) => a + d * (k === 0 || k === NV ? 0.3 : 1));
+    const thB = sides[(i + 1) % sectors].map((d, k) => b + d * (k === 0 || k === NV ? 0.3 : 1));
+    const levels = [Array(NU + 1).fill(BASE)];
+    const splits = Math.floor(rand() * 3);
+    const heights = Array.from({ length: splits }, () => BASE + 0.015 + rand() * (GH - BASE - 0.03)).sort((x, y) => x - y);
+    for (const h of heights) levels.push(jag(NU, 0.006).map((d) => h + d));
+    levels.push(Array(NU + 1).fill(GH));
+    for (let k = 0; k + 1 < levels.length; k++) {
+      const hA = levels[k], hB = levels[k + 1];
+      if (hB.some((v, j) => v - hA[j] < 0.004)) continue;   // too thin to keep; its neighbours cover it
+      pieces.push({ kind: 'wall', ...wallPiece(thA, thB, hA, hB) });
+    }
+  }
+  // The base: a solid disc, built in the page with LatheGeometry; here only its outline matters.
+  const basePos = [];
+  for (let s = 0; s < 16; s++) {
+    const t = (s / 16) * Math.PI * 2;
+    basePos.push(R0 * Math.cos(t), 0, R0 * Math.sin(t), ro(BASE) * Math.cos(t), BASE, ro(BASE) * Math.sin(t));
+  }
+  pieces.push({ kind: 'base', pos: basePos, idx: null });
+  // Small chips from the point of impact: thin triangles a few millimetres across.
+  for (let c = 0; c < 36; c++) {
+    const size = 0.003 + rand() * 0.008;
+    const tri = [0, 1, 2].map((k) => {
+      const t = (k / 3) * Math.PI * 2 + (rand() - 0.5) * 1.2;
+      return [Math.cos(t) * size * (0.6 + rand() * 0.6), Math.sin(t) * size * (0.6 + rand() * 0.6)];
+    });
+    const pos = [];
+    for (const z of [-WALL / 2, WALL / 2]) for (const [x, y] of tri) pos.push(x, y, z);
+    pieces.push({ kind: 'chip', pos, idx: [0, 1, 2, 5, 4, 3, 0, 3, 1, 1, 3, 4, 1, 4, 2, 2, 4, 5, 2, 5, 0, 0, 5, 3] });
+  }
+  // Centre each piece on its own centroid, and keep a few outline points for floor contact.
+  for (const p of pieces) {
+    const n = p.pos.length / 3;
+    let cx = 0, cy = 0, cz = 0;
+    for (let k = 0; k < n; k++) { cx += p.pos[k * 3]; cy += p.pos[k * 3 + 1]; cz += p.pos[k * 3 + 2]; }
+    p.centroid = [cx / n, cy / n, cz / n];
+    p.local = [];
+    let size = 0;
+    for (let k = 0; k < n; k++) {
+      const v = [p.pos[k * 3] - p.centroid[0], p.pos[k * 3 + 1] - p.centroid[1], p.pos[k * 3 + 2] - p.centroid[2]];
+      p.local.push(v);
+      size = Math.max(size, Math.hypot(...v));
+    }
+    p.size = size;
+    // Every distinct corner touches the floor (cut faces repeat the surface vertices, so drop the repeats).
+    const seen = new Set();
+    p.contactPts = p.local.filter((v) => {
+      const key = v.map((c) => Math.round(c * 1e5)).join();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }
+  return pieces;
+}
+
+/* ---------- the simulation ----------
+   Run once per drop at 240 steps a second and recorded at 120 frames a second; playback and scrubbing only
+   read the recording. The glass slides to the table edge, tips over it, falls, and breaks on first contact
+   with the floor. Pieces then bounce, tip and slide on the floor with impulse-based contacts. */
+const G = 9.8, TABLE_Y = 0.76, TABLE_EDGE = 0.0;
+const STEP = 1 / 240, REC_EVERY = 2;
+const UP = new THREE.Vector3(0, 1, 0);
+
+// Impulse at a floor contact r (from the centre of mass), with restitution e and Coulomb friction mu.
+function contact(body, r, e, mu) {
+  const vc = new THREE.Vector3().crossVectors(body.ang, r).add(body.vel);
+  if (vc.y >= 0) return;
+  const rxn = new THREE.Vector3().crossVectors(r, UP);
+  const j = (-(1 + e) * vc.y) / (1 + body.invI * rxn.lengthSq());
+  body.vel.y += j;
+  body.ang.addScaledVector(rxn, body.invI * j);
+  vc.crossVectors(body.ang, r).add(body.vel);
+  vc.y = 0;
+  const slide = vc.length();
+  if (slide < 1e-6) return;
+  vc.divideScalar(slide);
+  rxn.crossVectors(r, vc);
+  const jt = Math.min(mu * j, slide / (1 + body.invI * rxn.lengthSq()));
+  const dv = vc.multiplyScalar(-jt);
+  body.vel.add(dv);
+  body.ang.addScaledVector(rxn.crossVectors(r, dv), body.invI);
+}
+
+// Advance one rigid body by dt: gravity, rotation, and the floor at y = 0.
+const tmp = new THREE.Vector3(), low = new THREE.Vector3(), dq = new THREE.Quaternion();
+function stepBody(b, dt, e, g) {
+  b.vel.y -= g * dt;
+  b.pos.addScaledVector(b.vel, dt);
+  const w = b.ang.length();
+  if (w > 1e-9) {
+    dq.setFromAxisAngle(tmp.copy(b.ang).divideScalar(w), w * dt);
+    b.quat.premultiply(dq).normalize();
+  }
+  let minY = Infinity;
+  for (const p of b.pts) minY = Math.min(minY, tmp.copy(p).applyQuaternion(b.quat).y);
+  if (minY + b.pos.y >= 0) return false;
+  // Push at the middle of every point touching the floor: one corner tips a piece, a flat face bounces it.
+  low.set(0, 0, 0);
+  let count = 0;
+  for (const p of b.pts) {
+    if (tmp.copy(p).applyQuaternion(b.quat).y < minY + 0.0005) { low.add(p); count++; }
+  }
+  low.divideScalar(count).applyQuaternion(b.quat);
+  b.pos.y -= minY + b.pos.y;
+  contact(b, low, e, 0.4);
+  // Rolling and air losses while on the floor, so pieces come to rest.
+  b.ang.multiplyScalar(Math.exp(-dt * 3));
+  b.vel.x *= Math.exp(-dt * 1.2); b.vel.z *= Math.exp(-dt * 1.2);
+  return true;
+}
+
+function simulate(pieces, rand, opts) {
+  const g = opts.gravity ?? G;
+  const force = opts.force ?? 1, bounce = opts.bounce ?? 0.3, tip = opts.tip ?? 7, slideSpeed = 0.55;
+  const DUST = 260;
+  // The whole tumbler as one body until it breaks; its points are the rim and the bottom edge.
+  const glassPts = [];
+  for (let s = 0; s < 16; s++) {
+    const t = (s / 16) * Math.PI * 2;
+    glassPts.push(new THREE.Vector3(R0 * Math.cos(t), -COM_Y, R0 * Math.sin(t)));
+    glassPts.push(new THREE.Vector3(R1 * Math.cos(t), GH - COM_Y, R1 * Math.sin(t)));
+  }
+  const glass = {
+    pos: new THREE.Vector3(TABLE_EDGE - 0.12, TABLE_Y + COM_Y, 0), quat: new THREE.Quaternion(),
+    vel: new THREE.Vector3(slideSpeed, 0, 0), ang: new THREE.Vector3(), pts: glassPts,
+    invI: 6 / (GH * GH * 0.5),
+  };
+  const bodies = pieces.map((p) => ({
+    piece: p, pos: new THREE.Vector3(), quat: new THREE.Quaternion(), vel: new THREE.Vector3(), ang: new THREE.Vector3(),
+    pts: p.contactPts.map((v) => new THREE.Vector3(...v)), invI: 6 / Math.max(p.size * p.size, 1e-6),
+  }));
+  const dust = Array.from({ length: DUST }, () => ({ pos: new THREE.Vector3(), vel: new THREE.Vector3() }));
+  const stride = 7 * (1 + bodies.length) + 3 * DUST;
+  const frames = [];
+  let t = 0, slideEnd = null, impact = null, broken = false, impactPoint = null;
+  const placeOnGlass = (b) => {
+    // A piece rides with the intact glass: its centroid in glass space, minus the centre of mass.
+    tmp.set(b.piece.centroid[0], b.piece.centroid[1] - COM_Y, b.piece.centroid[2]).applyQuaternion(glass.quat);
+    b.pos.copy(glass.pos).add(tmp);
+    b.quat.copy(glass.quat);
+  };
+  const record = () => {
+    const f = new Float32Array(stride);
+    let o = 0;
+    for (const b of [glass, ...bodies]) {
+      f.set([b.pos.x, b.pos.y, b.pos.z, b.quat.x, b.quat.y, b.quat.z, b.quat.w], o); o += 7;
+    }
+    for (const d of dust) { f.set([d.pos.x, d.pos.y, d.pos.z], o); o += 3; }
+    frames.push(f);
+  };
+  const T_END = opts.duration ?? 3.2;
+  for (let step = 0; t < T_END; step++, t += STEP) {
+    if (step % REC_EVERY === 0) record();
+    if (!broken) {
+      if (slideEnd === null) {
+        // Sliding on the table until the bottom centre passes the edge; then it tips over and falls.
+        glass.pos.addScaledVector(glass.vel, STEP);
+        if (glass.pos.x >= TABLE_EDGE) {
+          slideEnd = t + STEP;
+          glass.ang.set(0, 0, -tip);
+        }
+      } else {
+        const vy = glass.vel.y;
+        if (stepBody(glass, STEP, 0, g) && vy < -0.5) {
+          broken = true;
+          impact = t + STEP;
+          // The lowest point of the glass is where it hits.
+          let best = null, minY = Infinity;
+          for (const p of glassPts) {
+            const w = tmp.copy(p).applyQuaternion(glass.quat).add(glass.pos);
+            if (w.y < minY) { minY = w.y; best = w.clone(); }
+          }
+          impactPoint = best;
+          const fallVel = new THREE.Vector3(glass.ang.x, glass.ang.y, glass.ang.z);
+          const inVel = new THREE.Vector3(0, vy, glass.vel.z).setX(glass.vel.x);
+          for (const b of bodies) {
+            placeOnGlass(b);
+            const k = b.piece.kind;
+            const r = tmp.copy(b.pos).sub(glass.pos);
+            const spinVel = new THREE.Vector3().crossVectors(fallVel, r);
+            if (k === 'chip') {
+              b.pos.copy(impactPoint).add(new THREE.Vector3((rand() - 0.5) * 0.03, 0.004 + rand() * 0.01, (rand() - 0.5) * 0.03));
+              b.quat.setFromEuler(new THREE.Euler(rand() * 6.28, rand() * 6.28, rand() * 6.28));
+              b.vel.set((rand() - 0.5) * 2.4, 0.6 + rand() * 1.8, (rand() - 0.5) * 2.4).multiplyScalar(force);
+              b.ang.set(rand() - 0.5, rand() - 0.5, rand() - 0.5).multiplyScalar(80);
+            } else {
+              // Outward from the glass axis, plus a kick up from the floor, plus what the glass already had.
+              const axis = new THREE.Vector3(0, 1, 0).applyQuaternion(glass.quat);
+              const out = r.clone().addScaledVector(axis, -r.dot(axis));
+              if (out.lengthSq() > 1e-10) out.normalize();
+              const burst = k === 'base' ? 0.15 : 0.4 + rand() * 1.1;
+              b.vel.copy(inVel).multiplyScalar(k === 'base' ? 0.12 : 0.18).add(spinVel.multiplyScalar(0.5))
+                .addScaledVector(out, burst * force)
+                .add(new THREE.Vector3(0, (k === 'base' ? 0.2 : 0.3 + rand() * 0.9) * force, 0));
+              b.ang.set(rand() - 0.5, rand() - 0.5, rand() - 0.5).multiplyScalar(k === 'base' ? 6 : 14 + rand() * 18);
+            }
+          }
+          for (const d of dust) {
+            d.pos.copy(impactPoint);
+            const a = rand() * Math.PI * 2, up = rand();
+            d.vel.set(Math.cos(a) * (1 - up), 0.2 + up, Math.sin(a) * (1 - up)).multiplyScalar((0.4 + rand() * 2.6) * force);
+          }
+        }
+      }
+      if (!broken) for (const b of bodies) placeOnGlass(b);
+    } else {
+      for (const b of bodies) stepBody(b, STEP, bounce, g);
+      for (const d of dust) {
+        d.vel.y -= g * STEP;
+        d.pos.addScaledVector(d.vel, STEP);
+        if (d.pos.y < 0) { d.pos.y = 0; d.vel.y *= -0.15; d.vel.x *= 0.5; d.vel.z *= 0.5; }
+      }
+    }
+  }
+  return { frames, stride, slideEnd, impact, impactPoint, duration: (frames.length - 1) / (240 / REC_EVERY), breakFrame: Math.ceil(impact / (STEP * REC_EVERY)) };
+}
+
+/* ---------- scene ---------- */
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1b1714);   // until the photo arrives
+
+/* ---------- light: a real photographed kitchen ----------
+   Poly Haven "Blinds" (CC0): a 360° HDR photo of a kitchen at sunset, the low sun shining through window blinds.
+   It lights the floor, wall, table and glass, and its window, cupboards and counter are what the glass reflects
+   and refracts. The photo is turned 170° so its sun sits where the approved shadow light already was (from the
+   left, behind the camera). The wall hides most of it; where it shows, it is softly blurred.
+   Artifacts do not serve .hdr files, so it travels as base64 text and goes to RGBELoader as a blob. */
+const PHOTO_TURN = 2.9653;   // radians about y: the photo's sun (its brightest pixels) lands at azimuth 144°, see README
+scene.environmentRotation.y = PHOTO_TURN;
+scene.backgroundRotation.y = PHOTO_TURN;
+fetch('textures/blinds_1k.hdr.b64.txt')
+  .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.text(); })
+  .then((b64) => {
+    const bin = Uint8Array.from(atob(b64.replace(/\s+/g, '')), (c) => c.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bin]));
+    new RGBELoader().load(url, (hdr) => {
+      hdr.mapping = THREE.EquirectangularReflectionMapping;
+      scene.environment = hdr;
+      scene.background = hdr;
+      scene.backgroundBlurriness = 0.25;
+      URL.revokeObjectURL(url);
+    });
+  })
+  .catch((err) => console.error('Slow Smash: textures/blinds_1k.hdr.b64.txt did not load.', err));
+
+const camera = new THREE.PerspectiveCamera(32, 1, 0.01, 30);
+
+// The shadow light: the photo's low sun through the blinds (its colour measured from the brightest pixels), from
+// the left. In the photo the sun sits on the horizon; the light keeps the approved 35° so it still reaches the tiles.
+const sun = new THREE.DirectionalLight(0xffebc3, 1.6);
+sun.position.set(-2.5, 2.2, 1.8);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = sun.shadow.camera.bottom = -1.5;
+sun.shadow.camera.right = sun.shadow.camera.top = 1.5;
+sun.shadow.camera.near = 0.5;
+sun.shadow.camera.far = 8;
+sun.shadow.bias = -0.0004;
+sun.shadow.radius = 3;
+scene.add(sun);
+
+const texLoader = new THREE.TextureLoader();
+function tex(file, repeat, srgb) {
+  const t = texLoader.load(`textures/${file}`, undefined, () => console.error(`Slow Smash: textures/${file} did not load.`));
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(repeat[0], repeat[1]);
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+// Kitchen floor: the photo holds 6 × 6 tiles, so 1.5 m per repeat gives 25 cm tiles.
+const FLOOR = 8;
+const floor = new THREE.Mesh(
+  new THREE.PlaneGeometry(FLOOR, FLOOR),
+  new THREE.MeshStandardMaterial({
+    map: tex('FloorsCheckerboard_S_Diffuse.jpg', [FLOOR / 1.5, FLOOR / 1.5], true),
+    normalMap: tex('FloorsCheckerboard_S_Normal.jpg', [FLOOR / 1.5, FLOOR / 1.5], false),
+    roughness: 0.35, metalness: 0,
+  }),
+);
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+// Kitchen wall: Poly Haven "White Stucco" (CC0) photo maps, 1 m per repeat, tinted a warm off-white paint.
+const wall = new THREE.Mesh(
+  new THREE.PlaneGeometry(FLOOR, 3),
+  new THREE.MeshStandardMaterial({
+    color: 0xeee4d6,
+    map: tex('white_stucco_diff_2k.jpg', [FLOOR, 3], true),
+    normalMap: tex('white_stucco_nor_gl_1k.jpg', [FLOOR, 3], false),
+    roughnessMap: tex('white_stucco_rough_1k.jpg', [FLOOR, 3], false),
+  }),
+);
+wall.position.set(0, 1.5, -1.1);
+wall.receiveShadow = true;
+scene.add(wall);
+
+// Wooden table: its right edge is at x = 0, where the glass goes over.
+const woodMat = new THREE.MeshStandardMaterial({
+  color: 0x9a7b62, map: tex('hardwood2_diffuse.jpg', [0.6, 0.6], true),
+  bumpMap: tex('hardwood2_bump.jpg', [0.6, 0.6], false), bumpScale: 0.8,
+  roughnessMap: tex('hardwood2_roughness.jpg', [0.6, 0.6], false), roughness: 0.75,
+});
+const table = new THREE.Group();
+const top = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.035, 0.8), woodMat);
+top.position.set(TABLE_EDGE - 0.6, TABLE_Y - 0.0175, -0.1);
+table.add(top);
+for (const [x, z] of [[-1.15, 0.25], [-0.05, 0.25], [-1.15, -0.45], [-0.05, -0.45]]) {
+  const leg = new THREE.Mesh(new THREE.BoxGeometry(0.045, TABLE_Y - 0.035, 0.045), woodMat);
+  leg.position.set(TABLE_EDGE + x + 0.0, (TABLE_Y - 0.035) / 2, z);
+  table.add(leg);
+}
+table.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } });
+scene.add(table);
+
+const glassMat = new THREE.MeshPhysicalMaterial({
+  color: 0xf6fbf8, metalness: 0, roughness: 0.03, transmission: 1, thickness: 0.004, ior: 1.5,
+  attenuationColor: new THREE.Color(0xd8efe6), attenuationDistance: 0.25,
+  clearcoat: 1, clearcoatRoughness: 0.03, specularIntensity: 1, envMapIntensity: 1.6, side: THREE.DoubleSide,
+});
+
+// The intact tumbler, origin at its centre of mass.
+const profile = [[0, 0], [R0, 0], [R1, GH], [R1 - WALL, GH], [ri(BASE), BASE], [0, BASE]].map(([x, y]) => new THREE.Vector2(x, y));
+const intactGeo = new THREE.LatheGeometry(profile, 96);
+intactGeo.translate(0, -COM_Y, 0);
+const intact = new THREE.Mesh(intactGeo, glassMat);
+scene.add(intact);
+
+const dustGeo = new THREE.BufferGeometry();
+const dustMat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.0025, transparent: true, opacity: 0.9, depthWrite: false });
+const dustPts = new THREE.Points(dustGeo, dustMat);
+dustPts.frustumCulled = false;
+scene.add(dustPts);
+
+/* ---------- a drop: build pieces, simulate, record ---------- */
+const settings = { speed: 0.1, force: 1, bounce: 0.3 };
+let rec = null, meshes = [];
+function newDrop() {
+  for (const m of meshes) { scene.remove(m); m.geometry.dispose(); }
+  meshes = [];
+  const pieces = makePieces(Math.random);
+  for (const p of pieces) {
+    let geo;
+    if (p.kind === 'base') {
+      geo = new THREE.LatheGeometry([[0, 0], [R0, 0], [ro(BASE), BASE], [0, BASE]].map(([x, y]) => new THREE.Vector2(x, y)), 48);
+    } else {
+      geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(p.pos, 3));
+      geo.setIndex(p.idx);
+    }
+    geo.translate(-p.centroid[0], -p.centroid[1], -p.centroid[2]);
+    geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, glassMat);
+    m.visible = false;
+    scene.add(m);
+    meshes.push(m);
+  }
+  rec = simulate(pieces, Math.random, { force: settings.force, bounce: settings.bounce });
+  dustGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(260 * 3), 3));
+  buildCameraPath();
+  play.t = 0;
+  play.hold = 0;
+}
+
+/* ---------- camera path ----------
+   A low slow-motion camera that follows the glass down and settles on the impact. The aim point is taken from
+   the recording and smoothed both ways, so scrubbing backwards shows exactly the same shot. */
+let camAim = [];
+function buildCameraPath() {
+  const n = rec.frames.length;
+  const raw = [];
+  for (let f = 0; f < n; f++) {
+    const fr = rec.frames[f];
+    raw.push(f < rec.breakFrame ? [fr[0], fr[1], fr[2]] : [rec.impactPoint.x, rec.impactPoint.y + 0.03, rec.impactPoint.z]);
+  }
+  const k = 0.06;
+  const fwd = raw.map((p) => p.slice());
+  for (let f = 1; f < n; f++) for (let c = 0; c < 3; c++) fwd[f][c] = fwd[f - 1][c] + (raw[f][c] - fwd[f - 1][c]) * k;
+  const back = fwd.map((p) => p.slice());
+  for (let f = n - 2; f >= 0; f--) for (let c = 0; c < 3; c++) back[f][c] = back[f + 1][c] + (fwd[f][c] - back[f + 1][c]) * k;
+  camAim = back;
+}
+const aim = new THREE.Vector3();
+function placeCamera(fi) {
+  const i0 = Math.floor(fi), a = fi - i0, i1 = Math.min(i0 + 1, camAim.length - 1);
+  aim.set(...camAim[i0]).lerp(tmp.set(...camAim[i1]), a);
+  const close = window.innerWidth / window.innerHeight < 1 ? 1.45 : 1;
+  camera.position.set(aim.x + 0.26 * close, Math.max(0.05, aim.y * 0.7 + 0.04), aim.z + 0.52 * close);
+  camera.lookAt(aim);
+}
+
+/* ---------- playback ---------- */
+const qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
+function showFrame(fi) {
+  const i0 = Math.floor(fi), a = fi - i0, i1 = Math.min(i0 + 1, rec.frames.length - 1);
+  const A = rec.frames[i0], B = rec.frames[i1];
+  const broken = i0 >= rec.breakFrame;
+  intact.visible = !broken;
+  const objs = [intact, ...meshes];
+  for (let b = 0; b < objs.length; b++) {
+    const o = b * 7;
+    const m = objs[b];
+    if (b > 0) m.visible = broken;
+    m.position.set(A[o] + (B[o] - A[o]) * a, A[o + 1] + (B[o + 1] - A[o + 1]) * a, A[o + 2] + (B[o + 2] - A[o + 2]) * a);
+    qa.set(A[o + 3], A[o + 4], A[o + 5], A[o + 6]);
+    qb.set(B[o + 3], B[o + 4], B[o + 5], B[o + 6]);
+    m.quaternion.copy(qa).slerp(qb, a);
+  }
+  const d = dustGeo.attributes.position.array, o = objs.length * 7;
+  for (let k = 0; k < d.length; k++) d[k] = A[o + k] + (B[o + k] - A[o + k]) * a;
+  dustGeo.attributes.position.needsUpdate = true;
+  dustPts.visible = broken;
+  placeCamera(fi);
+}
+
+const modeEl = document.getElementById('mode');
+const timeEl = document.getElementById('time');
+const hint = document.getElementById('hint');
+const scrub = document.getElementById('scrub');
+const playBtn = document.getElementById('play');
+const play = { t: 0, running: true, hold: 0, scrubbedAt: -1e9 };
+const RAMP = 0.12;   // real speed until this long before the impact, then slow motion
+
+function setTime(t) {
+  play.t = THREE.MathUtils.clamp(t, 0, rec.duration);
+  scrub.value = String(Math.round((play.t / rec.duration) * 1000));
+}
+function scrubbed() {
+  play.scrubbedAt = performance.now();
+  hint.classList.add('gone');
+}
+canvas.addEventListener('pointermove', (e) => {
+  if (e.pointerType !== 'mouse' && e.buttons === 0) return;
+  const rect = canvas.getBoundingClientRect();
+  setTime(((e.clientX - rect.left) / rect.width) * rec.duration);
+  scrubbed();
+});
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  const rect = canvas.getBoundingClientRect();
+  setTime(((e.clientX - rect.left) / rect.width) * rec.duration);
+  scrubbed();
+});
+canvas.addEventListener('keydown', (e) => {
+  const big = e.shiftKey ? 10 : 1;
+  if (e.key === 'ArrowRight') setTime(play.t + (1 / 120) * big);
+  else if (e.key === 'ArrowLeft') setTime(play.t - (1 / 120) * big);
+  else if (e.key === ' ') { togglePlay(); }
+  else return;
+  e.preventDefault();
+  scrubbed();
+});
+scrub.addEventListener('input', () => { setTime((Number(scrub.value) / 1000) * rec.duration); scrubbed(); });
+function togglePlay() {
+  play.running = !play.running;
+  playBtn.textContent = play.running ? '❚❚' : '▶';
+  playBtn.setAttribute('aria-label', play.running ? 'Pause' : 'Play');
+}
+playBtn.addEventListener('click', togglePlay);
+document.getElementById('drop').addEventListener('click', newDrop);
+
+/* ---------- panel ---------- */
+const menu = document.getElementById('menu');
+const panel = document.getElementById('panel');
+panel.addEventListener('submit', (e) => e.preventDefault());
+menu.addEventListener('click', () => {
+  const open = panel.hidden;
+  panel.hidden = !open;
+  menu.setAttribute('aria-expanded', String(open));
+});
+const speedButtons = [...panel.querySelectorAll('[data-speed]')];
+for (const b of speedButtons) {
+  b.addEventListener('click', () => {
+    for (const o of speedButtons) o.setAttribute('aria-pressed', String(o === b));
+    settings.speed = Number(b.dataset.speed);
+  });
+}
+function slider(id, onChange) {
+  const input = document.getElementById(id);
+  const out = document.getElementById(`${id}-v`);
+  input.addEventListener('input', () => {
+    const v = Number(input.value);
+    out.textContent = v.toFixed(2);
+    onChange(v);
+  });
+}
+slider('force', (v) => { settings.force = v; });
+slider('bounce', (v) => { settings.bounce = v; });
+
+function resize() {
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+newDrop();
+
+/* ---------- loop ---------- */
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min((now - last) / 1000, 0.1);
+  last = now;
+  const idle = now - play.scrubbedAt > 2500;
+  // Real speed while the glass slides and falls, slow motion from just before the impact; 1× with reduced motion.
+  const slow = reduceMotion.matches ? 1 : settings.speed;
+  const rate = play.t < rec.impact - RAMP ? 1 : slow;
+  if (play.running && idle) {
+    if (play.t >= rec.duration) {
+      play.hold += dt;
+      if (play.hold > 1.5) { play.hold = 0; setTime(0); }
+    } else setTime(play.t + dt * rate);
+  }
+  modeEl.textContent = rate < 1 ? `Slow motion ${slow.toFixed(2)}×` : 'Real time 1.00×';
+  timeEl.textContent = `${(play.t - rec.impact).toFixed(3)} s`;
+  showFrame(play.t * (240 / REC_EVERY));
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
