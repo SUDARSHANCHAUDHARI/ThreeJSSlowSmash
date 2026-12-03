@@ -1,0 +1,67 @@
+# ThreeJSSlowSmash Repository Instructions
+
+## Scope
+
+ThreeJSSlowSmash is a single static page, `index.html`, plus nine files in `textures/` (eight textures and one HDR light), with no build step. Its runtime is three.js r170 (ES modules from jsDelivr through an import map, pinned to an exact version) and Google Fonts. Do not add a framework, bundler, physics library, backend or analytics unless the project owner explicitly asks.
+
+## Behavior contracts
+
+- The drop is simulated once and recorded; playback and scrubbing only read the recording. Never make playback step the physics, or scrubbing backwards breaks.
+- With no tipping, the glass leaves the table edge after 0.12 m / 0.55 m/s and hits the floor sqrt(2 × 0.76 / 9.8) s later.
+- Every piece and every speck of dust ends on the floor, not under it, and still, by the end of the recording.
+- Floor contact applies its impulse at the middle of all points touching the floor.
+- Playback runs at real speed until just before the impact, then at the chosen slow-motion speed.
+- The textures load from `textures/` by relative path; keep them next to `index.html`. Floor and table: three.js example textures (MIT). Wall: Poly Haven White Stucco (CC0), `white_stucco_diff_2k.jpg`, `_nor_gl_1k.jpg`, `_rough_1k.jpg`.
+- The light is Poly Haven's Blinds HDRI (CC0), stored as base64 text in `textures/blinds_1k.hdr.b64.txt`. The page fetches it, decodes it to bytes and loads it with `RGBELoader` from a blob URL; it is `scene.environment` and the blurred background. No `RoomEnvironment`. `PHOTO_TURN` turns both so the photo's sun sits on the left, where the shadow light comes from; change them together.
+- The hamburger button opens and closes the settings with correct `aria-expanded`.
+- `prefers-reduced-motion` plays at real speed.
+- When WebGL is unavailable, the page shows the `#nogl` message instead of a blank screen.
+- The owner approved the current look on 2026-11-11. Change it only when asked, one part at a time.
+
+## Verification
+
+Syntax-check the module script before committing:
+
+```sh
+awk '/<script type="module">/{f=1;next}/<\/script>/{f=0}f' index.html > /tmp/slowsmash-check.mjs && node --check /tmp/slowsmash-check.mjs
+```
+
+The Node checks in `checks/` need three.js r170 in `checks/vendor/` (ignored by Git). From `checks/`, fetch it once:
+
+```sh
+mkdir -p vendor
+curl -sSfL https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js -o vendor/three.module.js
+curl -sSfL https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/loaders/RGBELoader.js | sed "s#from 'three'#from './three.module.js'#" > vendor/RGBELoader.js
+```
+
+Then run each check and its control from `checks/`. Each check reads `../index.html` or `../textures/`:
+
+```sh
+node sim-check.mjs              # exit 0: slide and fall times with no tipping; every piece ends on the floor and still, five seeds
+node sim-check.mjs --control    # exit 1: gravity halved in the page code must fail
+node hdr-check.mjs              # exit 0: the HDR text decodes to a 2:1 image; prints the direction of its brightest pixels
+node hdr-check.mjs --control    # exit 1: the same bytes without the Radiance header must fail
+```
+
+`sim-check.mjs` cuts the page's own code from "the glass" section up to "scene" and runs it with a seeded random, so keep those two section comments. `hdr-check.mjs` also takes the text path and the original Poly Haven `.hdr` to confirm they match byte for byte.
+
+A shader or WebGL error does not show up in these checks. It only appears in the browser console, so serve the folder (`python3 -m http.server`) and ask the owner to confirm the render. Do not use browser automation, screenshots, recordings or traces unless the project owner explicitly authorizes that exact action in the current request.
+
+## Repository safety
+
+- Use `SUDARSHANCHAUDHARI <sunny.sudarshan@gmail.com>` for Git operations.
+- Stage files explicitly; do not use `git add .`.
+- Never commit `.env*`, credentials, private keys, host-local state, or generated caches.
+- Keep the GitHub repository private until the project owner explicitly approves public visibility.
+- Do not add GitHub Actions workflows.
+
+## Open code-review findings (2026-11-12)
+
+Found by reading the code on 2026-11-12; nothing has been fixed. Parked until the owner finishes his manual test. Fix only what he confirms on screen. "Verified" means checked in the code and r170 source; the rest are reviewer findings or suspicions not yet seen in a browser.
+
+- Flicker, medium: tiny chips reach 494-733 rad/s after hitting the floor and turn more than half a turn between the 1/120 s recorded frames, so the slerp spins them backwards in slow motion. The physics is plausible for tiny chips; fix the playback (record more often or cap displayed spin).
+- Flicker (suspicion): resting pieces sit exactly at y=0 and may fight the floor.
+- Low: New drop while paused leaves the timeline slider stale; dust buffer recreated per drop without dispose.
+- Tooling: `checks/hdr-check.mjs` finds a sunlit patch at -30 degrees on Blinds, not the sun; the page light is still correct.
+- Low (verified): `shadow.radius` does nothing with `PCFSoftShadowMap` in r170; the soft branch never reads `shadowRadius`.
+- Low: `RGBELoader().load` has no onError, so a failed HDR shows no message and the blob URL is never revoked.
