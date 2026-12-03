@@ -1,5 +1,7 @@
 # ThreeJSSlowSmash
 
+**Live demo:** https://slowsmash.sudarshantechlabs.com
+
 ![License: MIT](https://img.shields.io/badge/license-MIT-green) ![three.js r170](https://img.shields.io/badge/three.js-r170-black) ![WebGL](https://img.shields.io/badge/platform-WebGL-blue)
 
 > A drinking glass slides off a wooden table and breaks on a tiled kitchen floor in slow motion, and the mouse scrubs the moment back and forth, rendered live with three.js.
@@ -9,6 +11,18 @@ ThreeJSSlowSmash is a single-page WebGL piece shot like a high-speed camera clip
 ## Overview
 
 The whole drop is simulated once, at 240 steps a second, and recorded at 120 frames a second. Playback and scrubbing only read the recording, so going backwards and forwards always shows exactly the same break. Each new drop cuts the glass differently. There is no model file, no npm install and no build step.
+
+## Screenshots
+
+![ThreeJSSlowSmash screenshot 1](screenshots/screenshot-1.jpg)
+
+![ThreeJSSlowSmash screenshot 2](screenshots/screenshot-2.jpg)
+
+![ThreeJSSlowSmash screenshot 3](screenshots/screenshot-3.jpg)
+
+![ThreeJSSlowSmash screenshot 4](screenshots/screenshot-4.jpg)
+
+![ThreeJSSlowSmash screenshot 5](screenshots/screenshot-5.jpg)
 
 ## Features
 
@@ -55,6 +69,22 @@ Requirements: a current browser with WebGL 2 and an internet connection. three.j
 - Fonts: Fraunces and Azeret Mono from Google Fonts
 - Textures from the [three.js examples](https://github.com/mrdoob/three.js/tree/r170/examples/textures) (MIT): `floors/FloorsCheckerboard_S_Diffuse.jpg` and `_Normal.jpg` for the tiles, and `hardwood2` colour, bump and roughness maps for the table
 - From [Poly Haven](https://polyhaven.com/) (CC0): the [Blinds](https://polyhaven.com/a/blinds) HDRI (1k) for the light, and [White Stucco](https://polyhaven.com/a/white_stucco) colour (2k), normal and roughness (1k) maps for the wall
+
+## Deployment
+
+Deployed to **Cloudflare Pages**, connected to this GitHub repo, at
+**https://slowsmash.sudarshantechlabs.com**. Every push to `main` deploys automatically.
+
+| Setting | Value |
+| --- | --- |
+| Production branch | `main` |
+| Framework preset | None |
+| Build command | (empty, there is no build) |
+| Build output directory | `/` |
+
+`_headers` adds the security headers. There is no `_redirects`: it is one page with no routes.
+
+**Visit counter.** `functions/api/visits.js` is a Cloudflare Pages Function at `/api/visits` (GET reads, POST adds one). The page counts one visit per browser per day and shows the total in the top-right corner. The count is stored in the shared D1 database `sudarshantechlabs-visits`, bound to the Pages project as `DB`, in the row `slowsmash`; the table creates itself. Without the binding, or on a local server, the counter simply stays hidden.
 
 ## License
 
