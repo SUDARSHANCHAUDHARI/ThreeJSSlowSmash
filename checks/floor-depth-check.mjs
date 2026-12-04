@@ -52,13 +52,21 @@ import * as THREE from './vendor/three.module.js';
 
 const args = process.argv.slice(2);
 const flat = args.includes('--control-flat');
+const dustFlat = args.includes('--control-dustflat');
 const page = args.find((a) => !a.startsWith('--')) ?? new URL('../index.html', import.meta.url);
 const src = readFileSync(page, 'utf8');
 
 const startAt = src.indexOf('/* ---------- the glass');
 const endAt = src.indexOf('/* ---------- scene');
 assert.ok(startAt > 0 && endAt > startAt, 'simulation section not found in the page');
-const lib = new Function('THREE', `${src.slice(startAt, endAt)}; return { makePieces, simulate, R0 };`)(THREE);
+// --control-dustflat puts the dust back in the floor plane, which is where it was before DUST_LIFT.
+let simSrc = src.slice(startAt, endAt);
+if (dustFlat) {
+  const before = simSrc;
+  simSrc = simSrc.replace('const DUST_LIFT = 1e-5;', 'const DUST_LIFT = 0;');
+  assert.notEqual(simSrc, before, '--control-dustflat could not find `const DUST_LIFT = 1e-5;` to flatten');
+}
+const lib = new Function('THREE', `${simSrc}; return { makePieces, simulate, R0 };`)(THREE);
 
 /* ---------- everything else this check needs is read from the page, never assumed ---------- */
 const need = (re, what) => {
@@ -143,6 +151,7 @@ function measure(view) {
   const out = {
     coplanarTris: 0, coplanarArea: 0, fightPx: 0, tenPx: 0, touching: 0, bodies: 0, camH: 0,
     closest: Infinity, closestAt: null, near: Infinity, far: 0, dustInPlane: 0, dustPx: 0,
+    dustWorst: Infinity, dustH: Infinity,
   };
   for (const seed of SEEDS) {
     const rand = seeded(seed * 101);
@@ -228,16 +237,26 @@ function measure(view) {
       }
     });
 
-    // The dust, reported and not asserted: a PointsMaterial sprite carries the depth of its centre
-    // across its whole quad, and every resting speck's centre is clamped to exactly y = 0.
+    /* The dust. A PointsMaterial sprite carries the depth of its CENTRE across its whole quad, so a
+       speck resting in the floor plane is coplanar with the floor over the sprite's entire area -- not
+       at a point, the way the pieces touch. That is why this is asserted and the pieces' contact is not.
+       Measured per speck: the height it rests at, turned into separation along the camera ray by
+       h / sin(elevation), against the depth quantum at that distance. */
     const dustAt = (pieces.length + 1) * 7;
     for (let k = dustAt; k < rec.stride; k += 3) {
-      if (Math.abs(last[k + 1]) > 1e-9) continue;
-      out.dustInPlane++;
-      const d = camPos.distanceTo(new THREE.Vector3(last[k], last[k + 1], last[k + 2]));
+      const h = last[k + 1];
+      const p = new THREE.Vector3(last[k], h, last[k + 2]);
+      const d = camPos.distanceTo(p);
       // three.js sizeAttenuation: gl_PointSize = size * (rows / 2) / (distance * tan(fov / 2))
       const side = (DUST_SIZE * (view.rows / 2)) / (d * Math.tan(THREE.MathUtils.degToRad(FOV) / 2));
-      out.dustPx += (side * side) / 2;   // about half of each sprite is behind the floor
+      const area = (side * side) / 2;   // about half of each sprite is at or behind the floor's depth
+      const q = (d * d * (FAR - NEAR)) / (FAR * NEAR * (2 ** 24 - 1));
+      // Elevation of the camera ray to this speck, which sets how much depth a given height buys.
+      const sinElev = Math.max(1e-9, (camPos.y - h) / Math.max(d, 1e-9));
+      const quanta = (h / sinElev) / q;
+      if (quanta < 1) { out.dustPx += area; out.dustInPlane++; }
+      out.dustWorst = Math.min(out.dustWorst, quanta);
+      out.dustH = Math.min(out.dustH, h);
     }
   }
   return out;
@@ -266,8 +285,19 @@ for (const view of VIEWPORTS) {
   console.log(`  closest sample: ${m.closest.toFixed(2)} quanta`
     + (m.closestAt ? ` (${m.closestAt.kind}, ${(m.closestAt.y * 1e6).toFixed(2)} um above the floor, ${m.closestAt.dist.toFixed(3)} m away, seed ${m.closestAt.seed})` : ''));
   console.log(`  16-bit caveat: the same far pieces would quantise at ${(quantumAt(m.far, 16) * 1e3).toFixed(2)} mm of view distance and would fight`);
-  console.log(`  dust, reported not asserted: ${(m.dustInPlane / SEEDS.length).toFixed(0)} specks a drop clamped to exactly y = 0,`
-    + ` about ${(m.dustPx / SEEDS.length).toFixed(0)} device px of sprite a drop at zero separation (AGENTS.md records this separately)`);
+  console.log(`  dust: resting specks sit ${(m.dustH * 1e6).toFixed(1)} um up, worst ${m.dustWorst.toFixed(1)} depth quanta clear;`
+    + ` ${(m.dustInPlane / SEEDS.length).toFixed(0)} specks a drop inside one quantum,`
+    + ` ${(m.dustPx / SEEDS.length).toFixed(0)} device px of sprite a drop`);
+  /* Asserted, unlike the pieces' contact, because a sprite is coplanar over its whole AREA rather than
+     touching at a vertex. Before DUST_LIFT this was about 11 000 to 49 000 device px a drop at zero
+     separation, which --control-dustflat reproduces. */
+  assert.ok(
+    m.dustWorst >= 1,
+    `${view.label}: resting dust comes within ${m.dustWorst.toFixed(2)} depth quanta of the floor`
+    + ` (${(m.dustPx / SEEDS.length).toFixed(0)} device px of sprite a drop). A point sprite carries one depth`
+    + ' across its whole quad, so this is a coplanar area, not a contact point, and it speckles as the camera'
+    + ' moves. DUST_LIFT must stay above one quantum x sin(elevation) at the farthest speck.',
+  );
 
   assert.ok(
     m.touching > m.bodies / 2,

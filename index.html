@@ -376,6 +376,24 @@ function simulate(pieces, rand, opts) {
   const g = opts.gravity ?? G;
   const force = opts.force ?? 1, bounce = opts.bounce ?? 0.3, tip = opts.tip ?? 7, slideSpeed = 0.55;
   const DUST = 260;
+  /* Dust rests 10 um above the floor, not in it. A speck is drawn as a PointsMaterial sprite, and a
+     sprite carries ONE depth across its whole quad -- the depth of its centre -- so a speck clamped to
+     exactly y = 0 is coplanar with the floor over the sprite's full area, about 11 to 49 thousand device
+     pixels a drop depending on the screen. The dust is `transparent: true` so it draws after the opaque
+     floor and is depth-tested against it; r170 defaults depthFunc to LessEqualDepth and this page never
+     overrides it, so an exact tie passes rather than being discarded. What actually happens is worse than
+     either: the floor's depth comes from interpolating a triangle and the sprite's from its own vertex, so
+     at nominally equal depth the comparison is decided by rounding, per pixel and per camera angle. The
+     specks drop out in a shifting speckle.
+     polygonOffset cannot fix this -- POLYGON_OFFSET_FILL applies to polygons, not points -- so the lift
+     has to be a real height. 10 um is bounded, not chosen by eye. A height h above the floor hides floor
+     that the same camera ray reaches h / sin(elevation) further on, so the lower bound is one depth
+     quantum of ray distance scaled by sin(elevation): at the farthest dust, 1.562 m away at 2.2 degrees,
+     that is 14.54 um x sin(2.2) = 0.56 um. The upper bound is one device pixel of apparent movement,
+     531 um there. 10 um sits 17.9x above the floor and 53x under a pixel, and is 250x smaller than the
+     sprite itself, so it buys 17.9 depth quanta of separation while staying invisible. The contract that
+     every speck ends on the floor and not under it still holds: this is above the floor. */
+  const DUST_LIFT = 1e-5;
   // The whole tumbler as one body until it breaks; its points are the rim and the bottom edge.
   const glassPts = [];
   for (let s = 0; s < 16; s++) {
@@ -471,7 +489,7 @@ function simulate(pieces, rand, opts) {
       for (const d of dust) {
         d.vel.y -= g * STEP;
         d.pos.addScaledVector(d.vel, STEP);
-        if (d.pos.y < 0) { d.pos.y = 0; d.vel.y *= -0.15; d.vel.x *= 0.5; d.vel.z *= 0.5; }
+        if (d.pos.y < DUST_LIFT) { d.pos.y = DUST_LIFT; d.vel.y *= -0.15; d.vel.x *= 0.5; d.vel.z *= 0.5; }
       }
     }
   }
