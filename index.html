@@ -542,6 +542,20 @@ sun.shadow.camera.right = sun.shadow.camera.top = 1.5;
 sun.shadow.camera.near = 0.5;
 sun.shadow.camera.far = 8;
 sun.shadow.bias = -0.0004;
+/* normalBias as well, because bias cannot do this job alone. bias is a flat offset in depth, so the
+   amount it needs depends on how steeply the surface recedes from the light: enough for a face square
+   to the sun is far too little for one at a grazing angle, which is what leaves acne on a curved or
+   tilted surface. normalBias instead moves the shadow lookup along the surface normal, in WORLD units,
+   so it scales with the thing that actually sets the error -- the size of one shadow texel on the
+   surface.
+   The value is the sibling pages' ratio, not a number tuned by eye. ThreeJSIceBreak ships a working
+   sun.shadow.normalBias = 0.02 with a 16-unit-wide shadow camera at 2048, i.e. 16 / 2048 = 0.0078125
+   per texel, i.e. 2.56 texels; ThreeJSFerrofluid and ThreeJSIceStack were scaled to the same ratio.
+   Here the camera is 3 units wide (-1.5 to 1.5) at 2048, so one texel is 3 / 2048 = 0.001464844 and
+   2.56 texels is 0.00375. That clears the sqrt(2) * texel = 0.00207 a bare 45-degree slope would need,
+   which is right for this page: PCFSoftShadowMap samples a one-texel neighbourhood, so the footprint
+   the lookup has to clear is wider than one texel. */
+sun.shadow.normalBias = 0.00375;
 /* No shadow.radius here. With PCFSoftShadowMap, r170's getShadow samples a fixed one-texel kernel and
    never reads shadowRadius -- only the PCF branch and point lights do -- so setting it did nothing at
    all. Widening these shadows means switching shadowMap.type to PCFShadowMap, which changes the look
