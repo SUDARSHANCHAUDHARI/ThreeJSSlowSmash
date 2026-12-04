@@ -9,6 +9,7 @@ ThreeJSSlowSmash is a single static page, `index.html`, plus nine files in `text
 - The drop is simulated once and recorded; playback and scrubbing only read the recording. Never make playback step the physics, or scrubbing backwards breaks.
 - With no tipping, the glass leaves the table edge after 0.12 m / 0.55 m/s and hits the floor sqrt(2 × 0.76 / 9.8) s later.
 - Every piece and every speck of dust ends on the floor, not under it, and still, by the end of the recording.
+- No body turns more than half a turn between two recorded frames. Playback slerps between them, which takes the shortest arc, so a bigger turn is drawn going the other way. `MAX_SPIN` caps the simulated spin at 0.6 of half a turn per recorded frame; do not raise it above 1.0, and do not try to fix this at playback — the recording holds only orientations, so the direction of a turn past 180° is not in it.
 - Floor contact applies its impulse at the middle of all points touching the floor.
 - Playback runs at real speed until just before the impact, then at the chosen slow-motion speed.
 - The textures load from `textures/` by relative path; keep them next to `index.html`. Floor and table: three.js example textures (MIT). Wall: Poly Haven White Stucco (CC0), `white_stucco_diff_2k.jpg`, `_nor_gl_1k.jpg`, `_rough_1k.jpg`.
@@ -39,7 +40,8 @@ Then run each check and its control from `checks/`. Each check reads `../index.h
 
 ```sh
 node sim-check.mjs              # exit 0: slide and fall times with no tipping; every piece ends on the floor and still, five seeds
-node sim-check.mjs --control    # exit 1: gravity halved in the page code must fail
+node sim-check.mjs --control         # exit 1: gravity halved in the page code must fail
+node sim-check.mjs --control-spin    # exit 1: the MAX_SPIN cap removed, so recorded turns pass 180° and slerp draws them backwards
 node hdr-check.mjs              # exit 0: the HDR text decodes to a 2:1 image; prints the direction of its brightest pixels
 node hdr-check.mjs --control    # exit 1: the same bytes without the Radiance header must fail
 ```
@@ -60,9 +62,9 @@ A shader or WebGL error does not show up in these checks. It only appears in the
 
 Found by reading the code on 2026-11-12; nothing has been fixed. Parked until the owner finishes his manual test. Fix only what he confirms on screen. "Verified" means checked in the code and r170 source; the rest are reviewer findings or suspicions not yet seen in a browser.
 
-- Flicker, medium: tiny chips reach 494-733 rad/s after hitting the floor and turn more than half a turn between the 1/120 s recorded frames, so the slerp spins them backwards in slow motion. The physics is plausible for tiny chips; fix the playback (record more often or cap displayed spin).
+- ~~Flicker, medium: tiny chips reach 494-733 rad/s after hitting the floor and turn more than half a turn between the 1/120 s recorded frames, so the slerp spins them backwards in slow motion. The physics is plausible for tiny chips; fix the playback (record more often or cap displayed spin).~~ **Fixed 2026-12-04.** Reproduced, and smaller than recorded: counting only the frames each body is drawn in, 80 of 80035 frame pairs (0.10%) turned past 180°, worst 323.9°, across 14 bodies. Capping at playback is impossible — the recording holds only orientations, so once a turn over 180° is in it the direction is gone — so `MAX_SPIN` caps the simulated spin at 0.6 of half a turn per recorded frame (226 rad/s, still 36 turns a second). Covered by check 3 in `checks/sim-check.mjs`, with `--control-spin`.
 - Flicker (suspicion): resting pieces sit exactly at y=0 and may fight the floor.
-- Low: New drop while paused leaves the timeline slider stale; dust buffer recreated per drop without dispose.
+- ~~Low: New drop while paused leaves the timeline slider stale; dust buffer recreated per drop without dispose.~~ **Fixed 2026-12-04.** `newDrop` calls `setTime(0)` instead of setting `play.t`, so the slider moves with it, and the dust position buffer is allocated once and zeroed per drop.
 - Tooling: `checks/hdr-check.mjs` finds a sunlit patch at -30 degrees on Blinds, not the sun; the page light is still correct.
 - ~~Low (verified): `shadow.radius` does nothing with `PCFSoftShadowMap` in r170; the soft branch never reads `shadowRadius`.~~ **Fixed 2026-12-04.** Confirmed in the r170 shader: `getShadow`'s `SHADOWMAP_TYPE_PCF_SOFT` branch uses a bare `texelSize` and never reads `shadowRadius`, which appears only in the `SHADOWMAP_TYPE_PCF` branch. The dead line was deleted and a comment left in its place.
-- Low: `RGBELoader().load` has no onError, so a failed HDR shows no message and the blob URL is never revoked.
+- ~~Low: `RGBELoader().load` has no onError, so a failed HDR shows no message and the blob URL is never revoked.~~ **Fixed 2026-12-04.** `load` has an onError that revokes the blob URL and logs; the surrounding `fetch().catch` cannot see a loader failure.
