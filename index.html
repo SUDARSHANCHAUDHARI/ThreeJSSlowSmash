@@ -309,6 +309,18 @@ function makePieces(rand) {
    with the floor. Pieces then bounce, tip and slide on the floor with impulse-based contacts. */
 const G = 9.8, TABLE_Y = 0.76, TABLE_EDGE = 0.0;
 const STEP = 1 / 240, REC_EVERY = 2;
+/* The recording is the only thing playback ever sees, and it stores orientations every
+   STEP * REC_EVERY = 1/120 s. showFrame slerps between two of them, which takes the shortest arc, so a
+   body that genuinely turns more than half a turn in that time is drawn turning the other way and
+   slower. Measured on five seeds before this cap, counting only the frames each body is actually
+   drawn in: 80 of 80035 frame pairs (0.10%) turned past 180 deg, worst 323.9 deg, across 14 bodies --
+   rare, but slow motion is exactly where it is looked at. The spin is physically fair for a 5 mm
+   chip (v/r is of order 1600 rad/s),
+   but it is past what the recording can carry, and once a turn over 180 deg is in the recording the
+   direction is gone: capping at playback cannot recover it, so the cap has to be here. 0.6 of half a
+   turn per recorded frame leaves margin against a faster chip; 226 rad/s is still 36 turns a second,
+   a blur at real speed. Checked by check 3 in checks/sim-check.mjs. */
+const MAX_SPIN = (0.6 * Math.PI) / (STEP * REC_EVERY);
 const UP = new THREE.Vector3(0, 1, 0);
 
 // Impulse at a floor contact r (from the centre of mass), with restitution e and Coulomb friction mu.
@@ -336,7 +348,8 @@ const tmp = new THREE.Vector3(), low = new THREE.Vector3(), dq = new THREE.Quate
 function stepBody(b, dt, e, g) {
   b.vel.y -= g * dt;
   b.pos.addScaledVector(b.vel, dt);
-  const w = b.ang.length();
+  let w = b.ang.length();
+  if (w > MAX_SPIN) { b.ang.multiplyScalar(MAX_SPIN / w); w = MAX_SPIN; }   // keep it recordable; see MAX_SPIN
   if (w > 1e-9) {
     dq.setFromAxisAngle(tmp.copy(b.ang).divideScalar(w), w * dt);
     b.quat.premultiply(dq).normalize();
@@ -489,6 +502,11 @@ fetch('textures/blinds_1k.hdr.b64.txt')
       scene.background = hdr;
       scene.backgroundBlurriness = 0.25;
       URL.revokeObjectURL(url);
+    }, undefined, (err) => {
+      // Without this the blob URL leaks and a bad decode is silent: the page keeps its flat
+      // background and nothing says why. The fetch's own .catch cannot see a RGBELoader failure.
+      URL.revokeObjectURL(url);
+      console.error('Slow Smash: the room HDR did not decode.', err);
     });
   })
   .catch((err) => console.error('Slow Smash: textures/blinds_1k.hdr.b64.txt did not load.', err));
@@ -580,6 +598,11 @@ const intact = new THREE.Mesh(intactGeo, glassMat);
 scene.add(intact);
 
 const dustGeo = new THREE.BufferGeometry();
+/* One buffer for the life of the page. Every drop records the same DUST specks, so allocating a new
+   Float32BufferAttribute per drop only replaced this one and left the old GPU buffer to be collected
+   whenever three.js noticed, which it does not do for a replaced attribute. newDrop zeroes it instead. */
+const DUST_POINTS = 260;
+dustGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(DUST_POINTS * 3), 3));
 const dustMat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.0025, transparent: true, opacity: 0.9, depthWrite: false });
 const dustPts = new THREE.Points(dustGeo, dustMat);
 dustPts.frustumCulled = false;
@@ -609,10 +632,14 @@ function newDrop() {
     meshes.push(m);
   }
   rec = simulate(pieces, Math.random, { force: settings.force, bounce: settings.bounce });
-  dustGeo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(260 * 3), 3));
+  dustGeo.attributes.position.array.fill(0);
+  dustGeo.attributes.position.needsUpdate = true;
   buildCameraPath();
-  play.t = 0;
   play.hold = 0;
+  // setTime, not play.t = 0: it also moves the slider. Setting play.t directly left the slider where
+  // the last drop had it until the next frame that happened to call setTime, so a new drop taken while
+  // paused showed frame 0 under a slider still reading the old position.
+  setTime(0);
 }
 
 /* ---------- camera path ----------
