@@ -56,7 +56,7 @@ node shadow-check.mjs --control # exit 1: the normalBias line removed, leaving b
 
 `sim-check.mjs` cuts the page's own code from "the glass" section up to "scene" and runs it with a seeded random, so keep those two section comments. `floor-depth-check.mjs` cuts the same section and additionally reads the camera's `fov`/`near`/`far`, `placeCamera`'s offsets, `buildCameraPath`'s aim height, the dust sprite size and the floor mesh's own lines straight out of the page; it asserts it found each one, so renaming or reshaping those lines fails the check rather than silently measuring a stale camera. `hdr-check.mjs` also takes the text path and the original Poly Haven `.hdr` to confirm they match byte for byte.
 
-A shader or WebGL error does not show up in these checks. It only appears in the browser console, so serve the folder (`python3 -m http.server`) and ask the owner to confirm the render. Do not use browser automation, screenshots, recordings or traces unless the project owner explicitly authorizes that exact action in the current request.
+A shader or WebGL error does not show up in these checks. It only appears in the browser console, so serve the folder (`python3 -m http.server -b 127.0.0.1`) and ask the owner to confirm the render. The bind address is not optional: `http.server` listens on every interface by default and serves dot-directories, so without it anyone on the same network can read the whole repository folder, generated local state and caches included. Do not use browser automation, screenshots, recordings or traces unless the project owner explicitly authorizes that exact action in the current request.
 
 ## Repository safety
 
