@@ -506,7 +506,10 @@ sun.shadow.camera.right = sun.shadow.camera.top = 1.5;
 sun.shadow.camera.near = 0.5;
 sun.shadow.camera.far = 8;
 sun.shadow.bias = -0.0004;
-sun.shadow.radius = 3;
+/* No shadow.radius here. With PCFSoftShadowMap, r170's getShadow samples a fixed one-texel kernel and
+   never reads shadowRadius -- only the PCF branch and point lights do -- so setting it did nothing at
+   all. Widening these shadows means switching shadowMap.type to PCFShadowMap, which changes the look
+   the owner approved on 2026-11-11; ask him first. */
 scene.add(sun);
 
 const texLoader = new THREE.TextureLoader();

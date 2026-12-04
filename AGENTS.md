@@ -13,6 +13,7 @@ ThreeJSSlowSmash is a single static page, `index.html`, plus nine files in `text
 - Playback runs at real speed until just before the impact, then at the chosen slow-motion speed.
 - The textures load from `textures/` by relative path; keep them next to `index.html`. Floor and table: three.js example textures (MIT). Wall: Poly Haven White Stucco (CC0), `white_stucco_diff_2k.jpg`, `_nor_gl_1k.jpg`, `_rough_1k.jpg`.
 - The light is Poly Haven's Blinds HDRI (CC0), stored as base64 text in `textures/blinds_1k.hdr.b64.txt`. The page fetches it, decodes it to bytes and loads it with `RGBELoader` from a blob URL; it is `scene.environment` and the blurred background. No `RoomEnvironment`. `PHOTO_TURN` turns both so the photo's sun sits on the left, where the shadow light comes from; change them together.
+- Shadow softness comes from `PCFSoftShadowMap`'s own fixed one-texel kernel. Do not set `shadow.radius` on the sun: r170 ignores it under that filter. Widening the shadows means changing `shadowMap.type`, which changes the approved look.
 - The hamburger button opens and closes the settings with correct `aria-expanded`.
 - `prefers-reduced-motion` plays at real speed.
 - When WebGL is unavailable, the page shows the `#nogl` message instead of a blank screen.
@@ -63,5 +64,5 @@ Found by reading the code on 2026-11-12; nothing has been fixed. Parked until th
 - Flicker (suspicion): resting pieces sit exactly at y=0 and may fight the floor.
 - Low: New drop while paused leaves the timeline slider stale; dust buffer recreated per drop without dispose.
 - Tooling: `checks/hdr-check.mjs` finds a sunlit patch at -30 degrees on Blinds, not the sun; the page light is still correct.
-- Low (verified): `shadow.radius` does nothing with `PCFSoftShadowMap` in r170; the soft branch never reads `shadowRadius`.
+- ~~Low (verified): `shadow.radius` does nothing with `PCFSoftShadowMap` in r170; the soft branch never reads `shadowRadius`.~~ **Fixed 2026-12-04.** Confirmed in the r170 shader: `getShadow`'s `SHADOWMAP_TYPE_PCF_SOFT` branch uses a bare `texelSize` and never reads `shadowRadius`, which appears only in the `SHADOWMAP_TYPE_PCF` branch. The dead line was deleted and a comment left in its place.
 - Low: `RGBELoader().load` has no onError, so a failed HDR shows no message and the blob URL is never revoked.
