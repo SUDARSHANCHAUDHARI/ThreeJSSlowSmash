@@ -22,6 +22,10 @@ ThreeJSSlowSmash is a single static page, `index.html`, plus nine files in `text
 - When WebGL is unavailable, the page shows the `#nogl` message instead of a blank screen.
 - The owner approved the current look on 2026-11-11. Change it only when asked, one part at a time.
 
+## Deployment and visit counter
+
+The site is served by the shared `threejs-sites` Cloudflare Worker, deployed from the `stl-edge` repository. The Worker answers `/api/visits` and holds the D1 binding `DB` (database `sudarshantechlabs-visits`); this page counts in the row `slowsmash`. `functions/api/visits.js` is the older Cloudflare Pages version of the endpoint, kept but not deployed: changing it does not change the live site.
+
 ## Verification
 
 Syntax-check the module script before committing:
